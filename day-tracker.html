@@ -243,7 +243,11 @@
   <div class="footer">
     <button id="editBudgetsBtn">Edit budgets</button>
     <button id="historyBtn">History</button>
+    <button id="floatBtn" style="display:none;">Float timer</button>
   </div>
+
+  <canvas id="pipCanvas" width="360" height="200" style="display:none;"></canvas>
+  <video id="pipVideo" muted playsinline style="display:none; width:1px; height:1px;"></video>
 
   <div class="budgets-panel" id="budgetsPanel">
     <div class="budget-row">
@@ -673,6 +677,86 @@
     render();
     if (historyPanel.classList.contains('open')) renderHistory();
   }, 1000);
+
+  // ---- Floating (Picture-in-Picture) timer ----
+  const floatBtn = document.getElementById('floatBtn');
+  const pipCanvas = document.getElementById('pipCanvas');
+  const pipVideo = document.getElementById('pipVideo');
+  const pipCtx = pipCanvas.getContext('2d');
+  const pipSupported = 'pictureInPictureEnabled' in document && 'requestPictureInPicture' in HTMLVideoElement.prototype;
+
+  if (pipSupported) floatBtn.style.display = 'inline';
+
+  function drawPipFrame() {
+    const w = pipCanvas.width, h = pipCanvas.height;
+    pipCtx.fillStyle = '#0A0D10';
+    pipCtx.fillRect(0, 0, w, h);
+
+    const now = Date.now();
+    const liveElapsed = state.active && state.activeStart ? Math.max(0, (now - state.activeStart) / 1000) : 0;
+    let label, seconds, color;
+    if (state.active === 'work') {
+      label = 'WORK'; seconds = state.workSeconds + liveElapsed; color = '#3B82F6';
+    } else if (state.active === 'trading') {
+      label = 'TRADING'; seconds = state.tradingSeconds + liveElapsed; color = '#F5A623';
+    } else if (pipCategory === 'work') {
+      label = 'WORK · PAUSED'; seconds = state.workSeconds; color = '#5C6773';
+    } else if (pipCategory === 'trading') {
+      label = 'TRADING · PAUSED'; seconds = state.tradingSeconds; color = '#5C6773';
+    } else {
+      label = 'IDLE'; seconds = 0; color = '#5C6773';
+    }
+
+    pipCtx.textAlign = 'center';
+    pipCtx.fillStyle = color;
+    pipCtx.font = 'bold 20px monospace';
+    pipCtx.fillText(label, w / 2, 50);
+
+    pipCtx.fillStyle = '#E7ECEF';
+    pipCtx.font = 'bold 54px monospace';
+    pipCtx.fillText(fmtHMS(seconds), w / 2, 120);
+
+    pipCtx.fillStyle = '#5C6773';
+    pipCtx.font = '14px monospace';
+    pipCtx.fillText('Day Tracker', w / 2, 165);
+  }
+
+  let pipCategory = null;
+  let pipInterval = null;
+
+  floatBtn.addEventListener('click', async () => {
+    if (!state.active) {
+      alert('Start Work or Trading first, then tap Float timer.');
+      return;
+    }
+    pipCategory = state.active;
+    try {
+      drawPipFrame();
+      if (!pipVideo.srcObject) {
+        const stream = pipCanvas.captureStream(2); // 2 fps is enough for a clock
+        pipVideo.srcObject = stream;
+      }
+      await pipVideo.play();
+      await pipVideo.requestPictureInPicture();
+      if (pipInterval) clearInterval(pipInterval);
+      pipInterval = setInterval(drawPipFrame, 1000);
+    } catch (e) {
+      console.error('PiP failed', e);
+      alert('Floating window is not available on this browser. It works best in Chrome for Android.');
+    }
+  });
+
+  // Native pause/play controls inside the floating PiP window control the actual timer
+  pipVideo.addEventListener('pause', () => {
+    if (pipCategory && state.active === pipCategory) switchTo(pipCategory); // stops it
+  });
+  pipVideo.addEventListener('play', () => {
+    if (pipCategory && !state.active) switchTo(pipCategory); // resumes same category
+  });
+
+  pipVideo.addEventListener('leavepictureinpicture', () => {
+    if (pipInterval) { clearInterval(pipInterval); pipInterval = null; }
+  });
 
   recordToday();
   render();
