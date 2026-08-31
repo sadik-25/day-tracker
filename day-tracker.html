@@ -725,6 +725,11 @@
   let pipInterval = null;
   let pipArmed = false; // becomes true after the user has manually floated at least once
 
+  function startPipLoop() {
+    if (pipInterval) clearInterval(pipInterval);
+    pipInterval = setInterval(drawPipFrame, 1000);
+  }
+
   // Original, known-working manual flow: kept synchronous up to the PiP request itself,
   // exactly like the previous working version, so the browser always treats it as a
   // direct user gesture.
@@ -743,16 +748,42 @@
       await pipVideo.play();
       await pipVideo.requestPictureInPicture();
       pipArmed = true; // user has granted/used PiP once, safe to try auto-trigger later
-      if (pipInterval) clearInterval(pipInterval);
-      pipInterval = setInterval(drawPipFrame, 1000);
+      startPipLoop();
     } catch (e) {
       console.error('PiP failed', e);
       alert('Floating window is not available on this browser. It works best in Chrome for Android.');
     }
   });
 
-  // Best-effort auto-enable when the app is backgrounded, but only after the user has
-  // successfully floated manually at least once in this session. Some Android/Chrome
+  // Chrome's documented auto-PiP hook: register a media session action handler so
+  // Chrome itself decides when it's eligible to auto-transition into PiP (e.g. when
+  // backgrounding a playing media element), rather than us guessing from visibilitychange.
+  // Support varies by Chrome/Android version, so this is a best-effort addition, not
+  // a guarantee.
+  if ('mediaSession' in navigator) {
+    try {
+      navigator.mediaSession.setActionHandler('enterpictureinpicture', async () => {
+        if (!state.active) return;
+        pipCategory = state.active;
+        try {
+          drawPipFrame();
+          if (!pipVideo.srcObject) {
+            const stream = pipCanvas.captureStream(2);
+            pipVideo.srcObject = stream;
+          }
+          await pipVideo.requestPictureInPicture();
+          startPipLoop();
+        } catch (e) {
+          console.error('mediaSession auto PiP failed:', e);
+        }
+      });
+    } catch (e) {
+      console.log('enterpictureinpicture action not supported:', e);
+    }
+  }
+
+  // Fallback best-effort auto-enable when the app is backgrounded, only after the user
+  // has successfully floated manually at least once in this session. Some Android/Chrome
   // versions silently refuse requestPictureInPicture() unless it directly follows a
   // user tap, so this will not fire on every device.
   document.addEventListener('visibilitychange', async () => {
@@ -760,13 +791,20 @@
       try {
         drawPipFrame();
         await pipVideo.requestPictureInPicture();
-        if (pipInterval) clearInterval(pipInterval);
-        pipInterval = setInterval(drawPipFrame, 1000);
+        startPipLoop();
       } catch (e) {
         console.error('Auto PiP failed (expected on some devices):', e);
       }
     }
   });
+
+  // Keep the media session in a "playing" state whenever a category is active, since
+  // some browsers only offer auto-PiP for elements considered part of an active session.
+  if ('mediaSession' in navigator) {
+    document.addEventListener('visibilitychange', () => {
+      if (state.active) navigator.mediaSession.playbackState = 'playing';
+    });
+  }
 
   // Native pause/play controls inside the floating PiP window control the actual timer
   pipVideo.addEventListener('pause', () => {
