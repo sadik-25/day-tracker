@@ -723,13 +723,16 @@
 
   let pipCategory = null;
   let pipInterval = null;
+  let pipArmed = false; // becomes true after the user has manually floated at least once
 
-  async function enterPip(silent) {
+  // Original, known-working manual flow: kept synchronous up to the PiP request itself,
+  // exactly like the previous working version, so the browser always treats it as a
+  // direct user gesture.
+  floatBtn.addEventListener('click', async () => {
     if (!state.active) {
-      if (!silent) alert('Start Work or Trading first, then tap Float timer.');
+      alert('Start Work or Trading first, then tap Float timer.');
       return;
     }
-    if (document.pictureInPictureElement) return; // already in PiP
     pipCategory = state.active;
     try {
       drawPipFrame();
@@ -739,22 +742,29 @@
       }
       await pipVideo.play();
       await pipVideo.requestPictureInPicture();
+      pipArmed = true; // user has granted/used PiP once, safe to try auto-trigger later
       if (pipInterval) clearInterval(pipInterval);
       pipInterval = setInterval(drawPipFrame, 1000);
     } catch (e) {
       console.error('PiP failed', e);
-      if (!silent) alert('Floating window is not available on this browser. It works best in Chrome for Android.');
+      alert('Floating window is not available on this browser. It works best in Chrome for Android.');
     }
-  }
+  });
 
-  floatBtn.addEventListener('click', () => enterPip(false));
-
-  // Auto-enable the floating window when the app is backgrounded or the tab is hidden,
-  // as long as a timer is currently running. Browsers may block this silently if it
-  // doesn't count as a direct continuation of a user gesture.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && state.active) {
-      enterPip(true);
+  // Best-effort auto-enable when the app is backgrounded, but only after the user has
+  // successfully floated manually at least once in this session. Some Android/Chrome
+  // versions silently refuse requestPictureInPicture() unless it directly follows a
+  // user tap, so this will not fire on every device.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden && state.active && pipArmed && !document.pictureInPictureElement) {
+      try {
+        drawPipFrame();
+        await pipVideo.requestPictureInPicture();
+        if (pipInterval) clearInterval(pipInterval);
+        pipInterval = setInterval(drawPipFrame, 1000);
+      } catch (e) {
+        console.error('Auto PiP failed (expected on some devices):', e);
+      }
     }
   });
 
