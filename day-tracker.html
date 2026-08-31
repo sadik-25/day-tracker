@@ -724,11 +724,12 @@
   let pipCategory = null;
   let pipInterval = null;
 
-  floatBtn.addEventListener('click', async () => {
+  async function enterPip(silent) {
     if (!state.active) {
-      alert('Start Work or Trading first, then tap Float timer.');
+      if (!silent) alert('Start Work or Trading first, then tap Float timer.');
       return;
     }
+    if (document.pictureInPictureElement) return; // already in PiP
     pipCategory = state.active;
     try {
       drawPipFrame();
@@ -742,7 +743,18 @@
       pipInterval = setInterval(drawPipFrame, 1000);
     } catch (e) {
       console.error('PiP failed', e);
-      alert('Floating window is not available on this browser. It works best in Chrome for Android.');
+      if (!silent) alert('Floating window is not available on this browser. It works best in Chrome for Android.');
+    }
+  }
+
+  floatBtn.addEventListener('click', () => enterPip(false));
+
+  // Auto-enable the floating window when the app is backgrounded or the tab is hidden,
+  // as long as a timer is currently running. Browsers may block this silently if it
+  // doesn't count as a direct continuation of a user gesture.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.active) {
+      enterPip(true);
     }
   });
 
@@ -760,6 +772,15 @@
 
   recordToday();
   render();
+
+  // Register service worker for offline support
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch((e) => {
+        console.error('Service worker registration failed', e);
+      });
+    });
+  }
 </script>
 </body>
 </html>
