@@ -1,7 +1,7 @@
 {
   "name": "Day Tracker",
   "short_name": "Day Tracker",
-  "start_url": "./day-tracker.html",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#0A0D10",
   "theme_color": "#0A0D10",
